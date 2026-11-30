@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Elk Hot Spots</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: field tool for hunters and wildlife watchers, plain and trustworthy
+   IDEA: a hunting-unit map with a heat overlay and the working notes beside it
+   PICTURE: the map itself, heat over terrain
+   COLOUR and TYPE: tan field-notebook panel, elk-brown ink, burnt-orange accent; Barlow / Barlow Condensed
+   LAYOUT: controls + ranked spots in a left column, map fills the rest; stacks on phones */
+:root{color-scheme:light dark;
+  --bg:light-dark(#f6f1e7,#17130f);--panel:light-dark(#fffaf1,#211b15);--ink:light-dark(#2a1f16,#efe6d8);
+  --mute:light-dark(#6f604f,#a99a86);--line:light-dark(#e2d6c2,#3a3026);--accent:#c2410c;--accent-ink:#fff;--ok:#15803d;--bad:#b91c1c}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 Barlow,system-ui,sans-serif;display:grid;grid-template-columns:380px 1fr;overflow:hidden}
+aside{background:var(--panel);border-right:1px solid var(--line);overflow-y:auto;padding:18px 18px 28px;display:flex;flex-direction:column;gap:16px}
+h1{font:700 34px/1.05 "Barlow Condensed",sans-serif;margin:0}
+h2{font:600 20px/1.1 "Barlow Condensed",sans-serif;margin:0 0 6px}
+.sub{color:var(--mute);margin:4px 0 0}
+#map{height:100%;width:100%}
+label{display:block;font-weight:600;font-size:14px;margin-bottom:4px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+select,input,button{font:inherit;font-size:16px;min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 10px;width:100%}
+button{cursor:pointer;font-weight:600}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{width:auto;min-height:36px;padding:0 12px;font-size:14px;font-weight:500}
+.chips button[aria-pressed=true]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.status{font-size:14px;color:var(--mute);min-height:1.5em}
+.status b{color:var(--ink)}
+.bar{height:4px;background:var(--line);border-radius:2px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
+ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+ol li button{display:grid;grid-template-columns:28px 1fr auto;gap:10px;align-items:center;text-align:left;padding:8px 10px;min-height:52px;background:var(--bg)}
+ol li button:hover{border-color:var(--accent)}
+.rank{font:700 20px "Barlow Condensed";color:var(--accent);text-align:center}
+.where{font-weight:600;line-height:1.25}.meta{font-size:13px;color:var(--mute);font-weight:400;line-height:1.35}
+.n{font:700 20px "Barlow Condensed";white-space:nowrap}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:0 6px;border-radius:4px;background:var(--line);color:var(--ink);margin-left:4px;white-space:nowrap}
+.legend{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mute)}
+.legend span.ramp{flex:1;height:10px;border-radius:5px;background:linear-gradient(90deg,#fde68a,#fb923c,#dc2626,#7f1d1d)}
+.check{display:flex;gap:8px;align-items:center;font-weight:500;font-size:14px;margin:0}
+.check input{width:20px;min-height:20px;height:20px;accent-color:var(--accent)}
+.w{display:grid;grid-template-columns:130px 1fr 34px;gap:8px;align-items:center;font-size:14px}
+.w input{min-height:28px;padding:0;accent-color:var(--accent);border:0;background:none}
+.w output{text-align:right;font-variant-numeric:tabular-nums;color:var(--mute)}
+.w label{margin:0;font-weight:500}
+details{font-size:14px;color:var(--mute)}summary{cursor:pointer;font-weight:600;color:var(--ink);min-height:28px}
+details[open] summary{margin-bottom:8px}
+.src{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:4px}
+.src li{display:grid;grid-template-columns:16px 1fr auto;gap:6px;font-size:13px}
+.src .ok{color:var(--ok)}.src .bad{color:var(--bad)}.src .wait{color:var(--mute)}
+.empty{color:var(--mute);font-size:14px;padding:8px 0}
+.leaflet-popup-content{font:14px/1.45 Barlow,sans-serif;margin:12px 14px;min-width:230px}
+.leaflet-popup-content h3{font:700 18px "Barlow Condensed";margin:0 0 4px}
+.fx{display:grid;grid-template-columns:96px 1fr 70px;gap:6px;align-items:center;font-size:12.5px;margin:2px 0}
+.lf{image-rendering:pixelated}
+.savebtn{margin-top:8px;min-height:40px;font-size:15px}
+.locbtn{width:34px;height:34px;min-height:34px;padding:0;font-size:20px;line-height:1;background:#fff;color:#1c1917;border:2px solid rgba(0,0,0,.2);border-radius:4px}
+.mini{width:auto;min-height:32px;font-size:13px;padding:0 8px}
+#imports li{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}#imports li>span:first-child{font-weight:600;flex:1 1 100%;overflow-wrap:anywhere}#imports li .meta{flex:1}
+#acc table{border-collapse:collapse;width:100%;font-size:13px;margin:6px 0}#acc td,#acc th{padding:4px 6px;border-bottom:1px solid var(--line);text-align:right}#acc td:first-child,#acc th:first-child{text-align:left}
+input[type=file]{padding:8px;font-size:14px}
+.fx i{display:block;height:7px;border-radius:4px;background:#c2410c}
+.fx span:last-child{text-align:right;color:#78716c;white-space:nowrap}
+@media(max-width:760px){
+  body{grid-template-columns:1fr;grid-template-rows:55vh 1fr;overflow:auto}
+  #map{grid-row:1;height:55vh}aside{grid-row:2;border-right:0;border-top:1px solid var(--line);overflow:visible}
+}
+@media(prefers-reduced-motion:reduce){.bar i{transition:none}}
+</style>
+</head>
+<body>
+<aside>
+  <div>
+    <h1>Elk Hot Spots</h1>
+    <p class="sub">A habitat heat map for the area on screen. Terrain, water, food, cover and distance from roads set the base score; confirmed sightings, collar-study ranges and GPS fixes push it higher. An area is never marked down just because nobody has reported elk there.</p>
+  </div>
+
+  <div>
+    <label for="loc">Jump to</label>
+    <select id="loc">
+      <option value="">Choose an elk area…</option>
+      <option value="45.0,-110.6,11">Northern Yellowstone / Gardiner, MT</option>
+      <option value="46.85,-113.95,11">Missoula foothills, MT</option>
+      <option value="47.45,-113.3,10">Bob Marshall front, MT</option>
+      <option value="45.45,-111.95,11">Gravelly &amp; Snowcrest ranges, MT</option>
+      <option value="47.05,-109.45,11">Missouri Breaks / Judith, MT</option>
+      <option value="46.45,-114.95,10">Selway–Bitterroot, ID</option>
+      <option value="44.55,-115.2,10">Stanley / Yankee Fork, ID</option>
+      <option value="43.6,-111.2,11">Palisades / Swan Valley, ID</option>
+      <option value="46.85,-116.35,11">Clearwater (Elk River), ID</option>
+      <option value="44.9,-113.65,10">Lemhi Valley, ID</option>
+    </select>
+  </div>
+
+  <div>
+    <label>Season</label>
+    <div class="chips" id="season">
+      <button data-s="rut" aria-pressed="true">September rut</button>
+      <button data-s="all">All year</button>
+      <button data-s="winter">Winter</button>
+      <button data-s="calving">Calving</button>
+      <button data-s="summer">Summer</button>
+    </div>
+  </div>
+
+  <div class="row">
+    <div><label for="y0">Sightings from</label><input id="y0" type="number" min="1900" max="2100" value="2010" inputmode="numeric"></div>
+    <div><label for="y1">to</label><input id="y1" type="number" min="1900" max="2100" inputmode="numeric"></div>
+  </div>
+
+  <div class="row">
+    <div><label for="land">Land</label>
+      <select id="land"><option value="public">Public &amp; open access</option><option value="all">All land</option></select></div>
+    <div style="display:flex;align-items:flex-end;padding-bottom:10px"><label class="check"><input type="checkbox" id="hot"> Hot weather</label></div>
+  </div>
+
+  <div class="row">
+    <div><label for="mode">Heat shows</label>
+      <select id="mode"><option value="combined">Habitat + evidence</option><option value="habitat">Habitat only</option><option value="evidence">Evidence only</option></select></div>
+    <div><label for="base">Map style</label>
+      <select id="base"><option value="topo">Terrain</option><option value="sat">Satellite</option><option value="street">Streets</option></select></div>
+  </div>
+
+  <button class="primary" id="go">Score this view</button>
+  <div>
+    <div class="status" id="status" role="status">Zoom to a hunting-unit-sized area, then score it.</div>
+    <div class="bar"><i id="prog"></i></div>
+  </div>
+  <div class="legend"><span id="lg0">Above median</span><span class="ramp"></span><span id="lg1">Best in view</span></div>
+
+  <section>
+    <h2>Top spots</h2>
+    <ol id="list"><li class="empty">No results yet.</li></ol>
+  </section>
+
+  <section>
+    <h2>Saved spots</h2>
+    <ol id="saved"></ol>
+    <div class="row" style="margin-top:8px"><button id="gpx">Download GPX</button><button id="copy">Copy coordinates</button></div>
+    <div class="status" id="savemsg" role="status"></div>
+  </section>
+
+  <details open>
+    <summary>Factor weights</summary>
+    <div id="weights"></div>
+    <div class="row" style="margin-top:10px">
+      <div><label for="reach">Sighting reach</label>
+        <select id="reach"><option value="400">¼ mile</option><option value="1000" selected>⅔ mile</option><option value="2500">1½ miles</option></select></div>
+      <div style="display:flex;align-items:flex-end"><button id="reset">Reset weights</button></div>
+    </div>
+  </details>
+
+  <div>
+    <label class="check"><input type="checkbox" id="pts"> Show sightings and collar fixes</label>
+    <label class="check"><input type="checkbox" id="feat"> Show roads, trailheads, water and ranges</label>
+    <label class="check"><input type="checkbox" id="lfs"> Show benches, saddles and finger ridges</label>
+    <div class="legend" id="lflegend" hidden><span style="color:#6d28d9">■ Saddle</span><span style="color:#15803d">■ Bench</span><span style="color:#92400e">■ Finger ridge</span></div>
+  </div>
+
+  <details>
+    <summary>Add your own data</summary>
+    <p>Load elk locations or range maps from a thesis, agency download, Movebank export or your own GPS: GeoJSON, CSV with latitude/longitude columns, GPX or KML. A date column lets points count by season. Files stay in this browser.</p>
+    <label for="irole">What it is</label>
+    <select id="irole"><option value="points">Elk locations (GPS collar, sightings)</option><option value="calving">Calving areas</option><option value="summer">Summer / rut range</option><option value="rut">Rut areas</option><option value="winter">Winter range</option><option value="general">General elk range</option></select>
+    <div class="row" style="margin-top:8px"><input type="file" id="file" accept=".json,.geojson,.csv,.tsv,.txt,.gpx,.kml" aria-label="Data file"><button id="importbtn">Add</button></div>
+    <div class="status" id="importmsg" role="status"></div>
+    <ul class="src" id="imports"></ul>
+  </details>
+
+  <details>
+    <summary>Check accuracy</summary>
+    <p>Hides every sighting and agency survey point from the model, rescores, and measures how often those hidden elk locations land on higher-scoring ground than random spots in the view.</p>
+    <button id="accbtn">Run check on this view</button>
+    <div id="acc" class="status" role="status"></div>
+  </details>
+
+  <details>
+    <summary>Data sources for this view</summary>
+    <ul class="src" id="sources"><li class="empty">Score a view to load sources.</li></ul>
+  </details>
+
+  <details>
+    <summary>Research behind the weights</summary>
+    <ul>
+      <li>Remoteness ramp and security distances: cow elk in SW Montana chose ground ≥2.8 km (archery) and ≥1.5 km (rifle) from motorized routes, with modest canopy. <a href="https://doi.org/10.1002/jwmg.21258" target="_blank" rel="noopener">Ranglack et al. 2017, J. Wildl. Manage.</a></li>
+      <li>Security cover blocks of ≥250 acres ≥½ mile from open roads: Hillis et al. 1991, Elk Vulnerability Symposium, Montana State University.</li>
+      <li>ATVs displace elk most; bikes, then hikers and horses, less: <a href="https://research.fs.usda.gov/treesearch/56220" target="_blank" rel="noopener">Wisdom et al. 2018, Forest Ecol. Manage.</a></li>
+      <li>Rut-season bulls avoid open roads and use high canopy by day: <a href="https://research.fs.usda.gov/treesearch/64173" target="_blank" rel="noopener">Smith et al. 2022, J. Wildl. Manage.</a></li>
+      <li>Timber harvest use peaks ~14 years after cutting, persisting 26–33 years: <a href="https://doi.org/10.1002/eap.2891" target="_blank" rel="noopener">Ruprecht et al. 2023, Ecol. Appl.</a></li>
+      <li>Cow fidelity to summer/fall ranges (93% overlapped the prior year): <a href="https://research.fs.usda.gov/treesearch/53463" target="_blank" rel="noopener">NW Colorado study, USFS</a>; migratory tactic switching (~22.5% per year) and calving during migration: <a href="https://doi.org/10.1002/ecs2.4502" target="_blank" rel="noopener">Zuckerman et al. 2023, Ecosphere</a>.</li>
+      <li>Summer selection across nine Montana herds (data public on Dryad): <a href="https://doi.org/10.1002/ecs2.4311" target="_blank" rel="noopener">Ranglack et al. 2022, Ecosphere</a>.</li>
+    </ul>
+    <p>Burn-age, wallow and hot-weather weights are judgment calls; no Northern Rockies study gave usable numbers.</p>
+  </details>
+
+  <details>
+    <summary>How the score works</summary>
+    <p><b>Habitat</b> (0–100) is a weighted geometric mean of the factors below; a factor with no data for this view is left out, not scored low. Slope: best under 15°, poor over 35°. Elevation: learned from where elk were confirmed in this view and season. Aspect: south and southwest slopes in winter, north and east in summer. Terrain: broken ground beats flat plains and cliffs. Water: best within ¼ mile of streams, springs, tanks or ponds. Food &amp; cover: best where meadow or grass meets timber. Remoteness: distance from the nearest road or trailhead, with a clear jump at 2 miles.</p>
+    <p><b>Terrain features</b> found in the elevation data add a bonus: saddles (lower than the ridge on both ends, higher than the ground off both sides), benches (flat shelves under 12° inside steeper slopes) and long finger ridges (narrow spurs at least ¾ mile long that run off a main ridge). The detail improves as you zoom in: at a 40-mile view each cell is about ¼ mile, so small benches only appear at closer zoom.</p>
+    <p><b>September rut</b> is the default season. July–August and October sightings count 60% of a September sighting. May–June (calving) sightings count 35% and calving areas 45%, scaled by the calving-ground slider: cows return to the same ranges year after year, but many migratory cows calve on the way up, below their summer and rut range, so the link is real but weaker for migratory herds.</p>
+    <p><b>Access.</b> National parks, areas closed to elk hunting, and lands closed to the public score zero. With “Public &amp; open access”, private land (anything not in the PAD-US public-lands database) is faded and left out of the top spots; Block Management and restricted-access lands are tagged. Hunting district or unit is shown for each spot.</p>
+    <p><b>Hunting pressure.</b> Distance is measured to open roads, motorized trails and trailheads. USFS roads and motorized trails closed on the season's key date (Sep 15 for the rut) count as walk-in trails. Hiking and horse trails count about 40% as much as motorized routes.</p>
+    <p><b>Security cover</b>: timber blocks of 250+ acres at least ½ mile from open motorized routes score best. <b>Burns</b> 3–10 years old and <b>timber cuts</b> about 8–20 years old boost forage. <b>Wallows</b> (springs, seeps, marshes, wet meadows) add a bonus during the rut. <b>Hot weather</b> shifts preference to north-facing slopes and dark timber.</p>
+    <p><b>Evidence</b> comes from GBIF sightings (collar and camera fixes count most, then verified observations, then unverified ones; older sightings count a little less), Idaho Fish &amp; Game aerial elk surveys, and agency elk ranges built from telemetry and surveys: Montana FWP winter range and distribution, Idaho F&amp;G winter-range priority areas. In-season ranges count more. Water includes USGS streams, springs, ponds and stock tanks, and USFS/BLM troughs, guzzlers and tanks. Food and cover come from NLCD 2021 land cover. Roads are Census TIGER and USFS open roads; trailheads from USFS and Idaho.</p>
+    <p><b>Combined</b> = 1 − (1 − 0.75 × habitat) × (1 − evidence) × (1 − range) × (1 − remote bonus). Ground 2+ miles from any road or trailhead gets a remote bonus of 0.35 at the default weight. Sightings within a mile of a road count up to 45% less, because people report elk where they can see them from the road. Evidence builds up with more and closer confirmed sightings, to at most 85%, so habitat still separates well-sighted spots. Evidence can only raise a score. Open water is excluded and developed land is marked down. Sightings cluster near roads and parks, so treat “no reports” as unknown, not empty. Check hunting regulations, land ownership and access before you go.</p>
+  </details>
+</aside>
+<div id="map"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="data/bundled.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
