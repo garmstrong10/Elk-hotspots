@@ -1070,6 +1070,10 @@ function checkAccuracy() {
 }
 $('accbtn').onclick = () => { $('acc').textContent = 'Checking…'; setTimeout(checkAccuracy, 20); };
 window.elkCheckAccuracy = checkAccuracy;
+// small helpers for scripted checks
+window.elkCellLL = (i, j) => { const ll = cellLL(G, i, j); return {lat: ll.lat, lng: ll.lng}; };
+window.elkLookup = p => { const ll = L.latLng(p.lat, p.lng), u = lookup(G, 'unit', ll), pf = lookup(G, 'public', ll), bm = lookup(G, 'blockmgmt', ll), b = lookup(G, 'burn', ll);
+  return {unit: u?.label || '', land: pf ? `${attr(pf.attrs, 'Unit_Nm')} (${attr(pf.attrs, 'Mang_Name')}, ${attr(pf.attrs, 'Pub_Access')})` : bm ? 'Block Mgmt ' + attr(bm.attrs, 'BMANAME') : 'private', burn: b ? `${b.label} ${b.year}` : ''}; };
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
