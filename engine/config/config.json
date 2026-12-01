@@ -1,0 +1,95 @@
+{
+  "_comment": "Elk Terrain Score Engine V1 settings. Distances in metres, slopes in degrees, areas in acres. Score bands are checked top to bottom; the first band that contains the value wins (both ends inclusive).",
+
+  "dem_resolution_m": 10,
+  "dem_products": ["13", "1"],
+  "dem_url_template": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/{product}/TIFF/current/{tile}/USGS_{product}_{tile}.tif",
+
+  "slope_hard_min_deg": 3,
+  "slope_hard_max_deg": 50,
+  "road_exclusion_min_m": 300,
+
+  "slope_candidate_min_deg": 3,
+  "slope_candidate_max_deg": 45,
+  "northness_candidate_min": 0.20,
+  "min_area_acres": 0.25,
+  "clean_open_px": 1,
+  "segment_grid_m": 400,
+  "connectivity": 8,
+
+  "tpi_small_radius_m": 250,
+  "tpi_large_radius_m": 1200,
+
+  "valley_tpi_large_abs": 10,
+  "valley_slope_max_deg": 8,
+
+  "bench_mean_slope_max_deg": 12,
+  "bench_neighborhood_m": 180,
+  "bench_adjacent_up_slope_min_deg": 20,
+  "bench_adjacent_down_slope_min_deg": 15,
+  "bench_min_steep_cells": 3,
+
+  "public_land": {
+    "manager_types": ["FED", "STAT", "LOC", "DIST", "JNT"],
+    "public_access_allowed": ["OA", "RA", "UK"]
+  },
+
+  "sources": {
+    "nhd_flowlines_url": "https://hydro.nationalmap.gov/arcgis/rest/services/nhd/MapServer/6",
+    "nhd_flowlines_where": "ftype IN (460,558,336,334)",
+    "tiger_roads_urls": [
+      "https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Transportation/MapServer/2",
+      "https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Transportation/MapServer/6",
+      "https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Transportation/MapServer/8"
+    ],
+    "padus_url": "https://edits.nationalmap.gov/arcgis/rest/services/PAD-US/PAD_US_4_1/MapServer/0",
+    "page_size": 2000,
+    "max_pages": 40,
+    "timeout_s": 90,
+    "retries": 3,
+    "max_allowable_offset_deg": 0.00002
+  },
+
+  "scores": {
+    "aspect_bands": [
+      {"min": 315, "max": 360, "points": 20},
+      {"min": 0, "max": 45, "points": 20},
+      {"min": 270, "max": 315, "points": 12},
+      {"min": 45, "max": 90, "points": 12}
+    ],
+    "aspect_default": 4,
+
+    "slope_bands": [
+      {"min": 15, "max": 35, "points": 15},
+      {"min": 10, "max": 15, "points": 8},
+      {"min": 35, "max": 40, "points": 8},
+      {"min": 5, "max": 10, "points": 6}
+    ],
+    "slope_default": 2,
+
+    "water_bands": [
+      {"min": 0, "max": 250, "points": 10},
+      {"min": 250, "max": 500, "points": 7},
+      {"min": 500, "max": 1000, "points": 3}
+    ],
+    "water_default": 0,
+
+    "road_bands": [
+      {"min": 2000.001, "max": 1e12, "points": 20},
+      {"min": 1000, "max": 2000, "points": 14},
+      {"min": 500, "max": 1000, "points": 8},
+      {"min": 300, "max": 500, "points": 4}
+    ],
+    "road_default": 0,
+
+    "bench_points_yes": 15,
+    "bench_points_no": 3,
+
+    "valley_points_flagged": 0,
+    "valley_points_tpi_nonneg": 10,
+    "valley_points_tpi_mild": 6,
+    "valley_points_tpi_deep": 2,
+
+    "total_cap": 100
+  }
+}
