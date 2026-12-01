@@ -95,7 +95,8 @@ const FACTORS = [
   {id: 'evid', name: 'Sightings', w: 1, evidence: true},
   {id: 'range', name: 'Agency ranges', w: 1, evidence: true},
   {id: 'wallow', name: 'Wallows (rut)', w: 1, evidence: true},
-  {id: 'calving', name: 'Calving-ground link (rut)', w: 1, evidence: true}
+  {id: 'calving', name: 'Calving-ground link (rut)', w: 1, evidence: true},
+  {id: 'harvest', name: 'District harvest (MT)', w: 0.5, evidence: true}
 ];
 const SEASONS = {
   all: {months: '', aspect: 0, pref: 180},
@@ -597,6 +598,7 @@ function buildRasters(g) {
   const trH = tr.filter(stockOK);
   g.trailHorse = trH.length ? raster(g, trH) : null;
   computeTravel(g);
+  rasterUnits(g);
   // percentile rank of elevation within the view (used when no local elevation band can be learned)
   if (g.elev) { const ev = []; for (let j = g.P; j < g.GH - g.P; j += 2) for (let i = g.P; i < g.GW - g.P; i += 2) { const v = g.elev[j * g.GW + i]; if (isFinite(v)) ev.push(v); }
     ev.sort((a, b) => a - b); g.elevRank = v => { let lo = 0, hi = ev.length; while (lo < hi) { const m = (lo + hi) >> 1; if (ev[m] < v) lo = m + 1; else hi = m; } return ev.length ? lo / ev.length : 0.5; }; }
@@ -804,6 +806,7 @@ function rescore() {
   g.S = S;
   $('lg0').textContent = 'Score ' + Math.round(lo * 100); $('lg1').textContent = Math.round(hi * 100) + '+';
   rank(g);
+  districtPanel(g);
   const notes = [];
   if (!g.band) notes.push('elevation preference skipped (fewer than 12 confirmed points here)');
   if (!g.dAccess) notes.push('no road or trailhead data, so remoteness is skipped');
@@ -848,6 +851,7 @@ function rank(g) {
     if (isFinite(g.elev?.[p.k])) bits.push(fmtFt(g.elev[p.k]));
     if (p.sc.lfk) bits.unshift(LF_NAME[p.sc.lfk]);
     if (p.unit) bits.unshift(p.unit);
+    const hs = harvStats(districtCode(p.unit)); if (hs) bits.push(harvText(hs, true));
     const tags = []; if (p.sc.rb > 0) tags.push('2+ mi from roads'); if (p.sc.rg >= 0.1) tags.push('Agency elk range'); if (p.sc.ev < 0.1) tags.push('Unreported');
     if (g.security && g.security[p.k]) tags.push('Security cover'); if (p.sc.wb > 0.1) tags.push('Wallow nearby');
     if (g.wild && g.wild[p.k] > 0.5) tags.push('Wilderness'); if (p.dead) tags.push('Dead-end basin'); if (p.sc.pub != null && p.sc.pub > 0.65 && p.sc.pub < 0.75) tags.push('Block Management');
@@ -882,7 +886,8 @@ function inspect(ll) {
     line('Security cover', f.security, g.dSecurity ? (g.dSecurity[k] < 1 ? 'inside block' : fmtMi(g.dSecurity[k])) : '')
   ].join('');
   const land = landText(g, ll, r), unit = lookup(g, 'unit', ll), burn = lookup(g, 'burn', ll), cut = lookup(g, 'harvest', ll);
-  const extra = [unit && esc(unit.label), burn && `Burned ${burn.year}${burn.label ? ' (' + esc(burn.label) + ')' : ''}`, cut && `Logged ${cut.year}`].filter(Boolean).join(' · ');
+  const hs = harvStats(districtCode(unit?.label));
+  const extra = [unit && esc(unit.label), hs && harvText(hs), burn && `Burned ${burn.year}${burn.label ? ' (' + esc(burn.label) + ')' : ''}`, cut && `Logged ${cut.year}`].filter(Boolean).join(' · ');
   const band = g.band ? `<div style="font-size:12.5px;color:#78716c;margin-top:4px">Elk in this view were confirmed between ${fmtFt(g.band[0])} and ${fmtFt(g.band[1])} (${g.band[2]} points).</div>` : '';
   const how = $('travel').value === 'horse' ? 'riding' : 'walking';
   const route = g.tDist ? `<br>${isFinite(g.tDist[k]) ? `Route in: <b>${fmtMi(g.tDist[k])}</b>, about ${fmtTime(g.tTime[k])} ${how}${r.far ? ` <b style="color:#b91c1c">(beyond your ${$('maxmi').value} mi limit)</b>` : ''}` : 'No route found from a road or trailhead in this view'}` : '';
@@ -1012,6 +1017,11 @@ function finalScore(g, k, mode) {
   let s = layer ? (mode === 'bedding' ? g.bed[k] : mode === 'feeding' ? g.feed[k] : g.amb[k]) : r.s;
   if ((g.waterbody && g.waterbody[k] > 0.5) || r.closed) s = 0;
   else if (layer && r.priv && $('land').value === 'public') s *= 0.3;
+  // district harvest: mild lift/drop by the district's statewide rank for elk (and bow) harvest per area
+  if (g.unitIdx && weights.harvest > 0 && g.unitIdx[k]) {
+    const hv = harvValue(districtCode(g.unitList[g.unitIdx[k] - 1].label));
+    if (hv != null) s = Math.min(1, s * (1 - 0.15 * weights.harvest + 0.3 * weights.harvest * hv));
+  }
   const far = !!g.tDist && !(g.tDist[k] <= maxReach());
   if (far) s *= 0.3;
   return {...r, s, far};
@@ -1029,6 +1039,67 @@ function deadEnd(g, k) {
     }
   }
   return blocked >= 11;
+}
+
+// =================== Montana harvest by hunting district (FWP estimates) ===================
+const HARV = window.ELK_HARVEST_MT || null;
+const districtCode = label => { const m = /^MT HD (\S+)/.exec(label || ''); return m ? m[1] : null; };
+const harvStatsCache = {};
+function harvStats(hd) {
+  if (!HARV || !hd || !HARV.districts[hd]) return null;
+  if (harvStatsCache[hd]) return harvStatsCache[hd];
+  const d = HARV.districts[hd], ys = Object.keys(d.y).sort(), last = ys.slice(-5), prev = ys.slice(-10, -5);
+  const avg = (yrs, i) => yrs.length ? yrs.reduce((s, y) => s + (d.y[y][i] || 0), 0) / yrs.length : null;
+  const withH = ys.filter(y => d.y[y][0]).slice(-3);
+  const success = withH.length ? withH.reduce((s, y) => s + d.y[y][2] / d.y[y][0], 0) / withH.length : null;
+  const harvest = avg(last, 2), bow = avg(last, 5), big = avg(last, 7), before = avg(prev, 2);
+  const st = {hd, years: [last[0], last.at(-1)], harvest, bow, big, success, area: d.area_mi,
+    per100: d.area_mi ? 100 * harvest / d.area_mi : null, bowPer100: d.area_mi ? 100 * bow / d.area_mi : null,
+    trend: before ? harvest / before - 1 : null, hunters: withH.length ? d.y[withH.at(-1)][0] : null, huntersYear: withH.at(-1)};
+  return (harvStatsCache[hd] = st);
+}
+// statewide percentile of harvest density and bow-harvest density (mapped districts only)
+let harvPct = null;
+function harvValue(hd) {
+  if (!HARV) return null;
+  if (!harvPct) {
+    const rows = Object.keys(HARV.districts).map(harvStats).filter(s => s && s.per100 != null);
+    const rank = (k) => { const v = rows.map(r => r[k]).sort((a, b) => a - b); return x => v.findIndex(y => y >= x) / Math.max(1, v.length - 1); };
+    const rp = rank('per100'), rb = rank('bowPer100');
+    harvPct = {}; for (const r of rows) harvPct[r.hd] = 0.6 * rp(r.per100) + 0.4 * rb(r.bowPer100);
+  }
+  return harvPct[hd] ?? null;
+}
+function harvText(st, short) {
+  if (!st) return '';
+  const t = st.trend == null ? '' : st.trend > 0.15 ? ' ↑' : st.trend < -0.15 ? ' ↓' : '';
+  if (short) return `HD ${st.hd}: ${Math.round(st.harvest)} elk/yr, ${Math.round(st.bow)} by bow${t}`;
+  return `HD ${st.hd} harvest ${st.years[0]}–${st.years[1]}: <b>${Math.round(st.harvest)} elk/yr</b> (${Math.round(st.bow)} by bow, ${Math.round(st.big)} bulls 6+ pts)` +
+    (st.per100 != null ? ` · ${st.per100.toFixed(0)} elk per 100 sq mi` : '') + (st.success != null ? ` · ${Math.round(st.success * 100)}% success` : '') + (t ? ` · trend${t}` : '');
+}
+function rasterUnits(g) {
+  g.unitIdx = null; g.unitList = [];
+  const units = (g.feats.unit || []).filter(f => f.kind === 'poly'); if (!units.length) return;
+  const c = document.createElement('canvas'); c.width = g.GW; c.height = g.GH; const x = c.getContext('2d');
+  units.forEach((f, n) => {
+    const id = n + 1; x.fillStyle = `rgb(${id >> 8},${id & 255},77)`; x.beginPath();
+    for (const r of f.rings) r.forEach((p, k) => { const [i, j] = toCell(g, p[0], p[1]); k ? x.lineTo(i, j) : x.moveTo(i, j); });
+    x.fill('evenodd');
+  });
+  const d = x.getImageData(0, 0, g.GW, g.GH).data, idx = new Int16Array(g.N);
+  for (let k = 0; k < g.N; k++) if (d[k * 4 + 2] === 77 && d[k * 4 + 3] === 255) { const id = d[k * 4] * 256 + d[k * 4 + 1]; if (id >= 1 && id <= units.length) idx[k] = id; }
+  g.unitIdx = idx; g.unitList = units;
+}
+function districtPanel(g) {
+  const el = $('districts'); if (!el) return;
+  if (!HARV) { el.innerHTML = '<p class="empty">Harvest data not loaded.</p>'; return; }
+  const seen = new Set(), rows = [];
+  for (const f of g.unitList || []) { const hd = districtCode(f.label); if (!hd || seen.has(hd)) continue; seen.add(hd); const st = harvStats(hd); if (st) rows.push(st); }
+  rows.sort((a, b) => (b.per100 ?? -1) - (a.per100 ?? -1));
+  el.innerHTML = rows.length ? `<div class="scroll"><table class="dt"><thead><tr><th>District</th><th>Elk/yr</th><th>Bow/yr</th><th>Per 100 mi²</th><th>Success</th><th>Trend</th></tr></thead><tbody>` +
+    rows.map(r => `<tr><td>HD ${esc(r.hd)}</td><td>${Math.round(r.harvest)}</td><td>${Math.round(r.bow)}</td><td>${r.per100 != null ? r.per100.toFixed(0) : '—'}</td><td>${r.success != null ? Math.round(r.success * 100) + '%' : '—'}</td><td>${r.trend == null ? '—' : (r.trend > 0 ? '+' : '') + Math.round(r.trend * 100) + '%'}</td></tr>`).join('') +
+    `</tbody></table></div><p class="meta">Montana FWP harvest estimates, ${rows[0].years[0]}–${rows[0].years[1]} averages; success uses the latest years FWP estimated hunters; trend compares with the 5 years before.</p>`
+    : '<p class="empty">No Montana hunting districts in this view.</p>';
 }
 
 // =================== Lookups ===================

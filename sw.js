@@ -1,6 +1,6 @@
 // Offline support when the app is served over https: keeps the app, map tiles and data you've viewed.
-const V = 'elk-v1';
-const SHELL = ['./', 'index.html', 'app.js', 'data/bundled.js',
+const V = 'elk-v2';
+const SHELL = ['./', 'index.html', 'app.js', 'data/bundled.js', 'data/mt_harvest.js',
   'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css', 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'];
 const TILE = /tile\.opentopomap\.org|tile\.openstreetmap\.org|arcgisonline\.com\/ArcGIS\/rest\/services\/World_Imagery|elevation-tiles-prod/;
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));

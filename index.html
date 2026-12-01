@@ -63,6 +63,7 @@ details[open] summary{margin-bottom:8px}
 .leaflet-popup-content h3{font:700 18px "Barlow Condensed";margin:0 0 4px}
 .fx{display:grid;grid-template-columns:96px 1fr 70px;gap:6px;align-items:center;font-size:12.5px;margin:2px 0}
 .lf{image-rendering:pixelated}
+.dt{border-collapse:collapse;width:100%;font-size:13px}.dt th,.dt td{padding:4px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}.dt th:first-child,.dt td:first-child{text-align:left}
 .savebtn{margin-top:8px;min-height:40px;font-size:15px}
 .locbtn{width:34px;height:34px;min-height:34px;padding:0;font-size:20px;line-height:1;background:#fff;color:#1c1917;border:2px solid rgba(0,0,0,.2);border-radius:4px}
 .mini{width:auto;min-height:32px;font-size:13px;padding:0 8px}
@@ -151,6 +152,11 @@ input[type=file]{padding:8px;font-size:14px}
     <ol id="list"><li class="empty">No results yet.</li></ol>
   </section>
 
+  <details>
+    <summary>Districts in this view</summary>
+    <div id="districts"><p class="empty">Score a view to see district harvest.</p></div>
+  </details>
+
   <section>
     <h2>Saved spots</h2>
     <ol id="saved"></ol>
@@ -220,6 +226,7 @@ input[type=file]{padding:8px;font-size:14px}
     <p><b>Hunting pressure.</b> Distance is measured to open roads, motorized trails and trailheads. USFS roads and motorized trails closed on the season's key date (Sep 15 for the rut) count as walk-in trails. Hiking and horse trails count about 40% as much as motorized routes.</p>
     <p><b>Getting in.</b> Travel is routed from open roads and trailheads over the terrain, using trails where they help. On foot it follows Tobler's hiking function, with off-trail travel at 60% of trail speed. On horseback, trails open to pack and saddle stock are fast, off-trail riding is slow, and side-hills over 35° are close to impassable. Ground beyond your <b>Max miles in</b> (route distance, not a straight line) is faded and left out of the top spots.</p>
     <p><b>Bedding, feeding, ambush.</b> <i>Bedding</i>: timber, north-leaning slopes, benches, saddles and ridges, security cover, low pressure; open ground above the local timberline scores poorly. <i>Feeding</i>: meadows, grass and shrub, young burns and cuts, wet ground, but only with timber within a few bounds (~150 m). <i>Ambush</i>: timber edges within ~¼ mile of good feeding and ~½ mile of good bedding, where elk travel at first and last light; saddles and finger ridges add funnel value. <i>Dead-end basins</i> (cliffs on most sides) are flagged: one way in and out.</p>
+    <p><b>District harvest (Montana).</b> Montana FWP's elk harvest estimates by hunting district (5-year averages: elk per year, bow harvest, bulls with 6+ points, elk per 100 sq mi, hunter success, trend) are shown for each spot and in “Districts in this view”. The <i>District harvest</i> slider lifts or lowers spots by up to ±15% at 1.0 (±7.5% at the default 0.5), based on where the district ranks statewide for harvest per area, with bow harvest weighted 40%. Harvest is reported by district only; FWP does not publish kill locations.</p>
     <p><b>Security cover</b>: timber blocks of 250+ acres at least ½ mile from open motorized routes score best. <b>Burns</b> 3–10 years old and <b>timber cuts</b> about 8–20 years old boost forage. <b>Wallows</b> (springs, seeps, marshes, wet meadows) add a bonus during the rut. <b>Hot weather</b> shifts preference to north-facing slopes and dark timber.</p>
     <p><b>Evidence</b> comes from GBIF sightings (collar and camera fixes count most, then verified observations, then unverified ones; older sightings count a little less), Idaho Fish &amp; Game aerial elk surveys, and agency elk ranges built from telemetry and surveys: Montana FWP winter range and distribution, Idaho F&amp;G winter-range priority areas. In-season ranges count more. Water includes USGS streams, springs, ponds and stock tanks, and USFS/BLM troughs, guzzlers and tanks. Food and cover come from NLCD 2021 land cover. Roads are Census TIGER and USFS open roads; trailheads from USFS and Idaho.</p>
     <p><b>Combined</b> = 1 − (1 − 0.75 × habitat) × (1 − evidence) × (1 − range) × (1 − remote bonus). Ground 2+ miles from any road or trailhead gets a remote bonus of 0.35 at the default weight. Sightings within a mile of a road count up to 45% less, because people report elk where they can see them from the road. Evidence builds up with more and closer confirmed sightings, to at most 85%, so habitat still separates well-sighted spots. Evidence can only raise a score. Open water is excluded and developed land is marked down. Sightings cluster near roads and parks, so treat “no reports” as unknown, not empty. Check hunting regulations, land ownership and access before you go.</p>
@@ -229,6 +236,7 @@ input[type=file]{padding:8px;font-size:14px}
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="data/bundled.js"></script>
+<script src="data/mt_harvest.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
