@@ -62,7 +62,7 @@ const ARCGIS = [
   {name: 'Montana elk hunting districts', role: 'unit', url: 'https://fwp-gis.mt.gov/arcgis/rest/services/admbnd/huntingDistricts/MapServer/11', fields: 'DISTRICT', label: a => `MT HD ${attr(a, 'DISTRICT')}`},
   {name: 'Idaho game management units', role: 'unit', url: `${IDFG.replace('/Hosted', '')}/Apps/QueryLayers/MapServer/1`, fields: 'NAME,Elk_Zone', label: a => `ID unit ${attr(a, 'NAME')}${attr(a, 'Elk_Zone') ? ' (' + attr(a, 'Elk_Zone') + ' elk zone)' : ''}`},
   // trails (hunting pressure). Motorized trails count like roads; others count less (Wisdom et al. 2018).
-  {name: 'USFS trails', role: 'trail', url: `${FS}/EDW_TrailNFSPublish_01/MapServer/0`, fields: 'trail_name,terra_motorized', page: 2000, maxPages: 3, roleOf: a => attr(a, 'terra_motorized') === 'Y' ? 'mtrail' : 'trail'},
+  {name: 'USFS trails', role: 'trail', url: `${FS}/EDW_TrailNFSPublish_01/MapServer/0`, fields: 'trail_name,terra_motorized,pack_saddle_managed,pack_saddle_accpt,pack_saddle_restricted', page: 2000, maxPages: 3, roleOf: a => attr(a, 'terra_motorized') === 'Y' ? 'mtrail' : 'trail'},
   {name: 'USFS motorized trails (MVUM)', role: 'mtrail', url: `${FS}/EDW_MVUM_02/MapServer/2`, fields: MVUM_FIELDS, page: 2000, roleOf: a => openOnDate(a) ? 'mtrail' : 'trail'},
   // disturbance: young burns and cuts grow elk forage
   {name: 'Wildfire perimeters 2000–2020', role: 'burn', url: 'https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/InterAgencyFirePerimeterHistory_All_Years_View/FeatureServer/0',
@@ -109,6 +109,7 @@ const SEASONS = {
 };
 
 // =================== Helpers ===================
+function store0(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -172,6 +173,12 @@ $('season').onclick = e => {
 $('base').onchange = e => { map.removeLayer(base); base = bases[e.target.value].addTo(map); base.bringToBack(); };
 $('mode').onchange = rescore;
 $('land').onchange = rescore;
+const prefs = store0('elkPrefs', {});
+if (prefs.travel) $('travel').value = prefs.travel; if (prefs.maxmi) $('maxmi').value = prefs.maxmi; if (prefs.mode) $('mode').value = prefs.mode;
+const savePrefs = () => { try { localStorage.setItem('elkPrefs', JSON.stringify({travel: $('travel').value, maxmi: $('maxmi').value, mode: $('mode').value})); } catch {} };
+$('travel').onchange = () => { $('maxmi').value = $('travel').value === 'horse' ? 15 : 6; savePrefs(); if (G) { computeTravel(G); rescore(); } };
+$('maxmi').onchange = () => { savePrefs(); rescore(); };
+$('mode').addEventListener('change', savePrefs);
 $('hot').onchange = rescore;
 $('reach').onchange = () => { if (G) { buildEvidence(G); rescore(); } };
 $('pts').onchange = e => e.target.checked ? ptLayer.addTo(map) : map.removeLayer(ptLayer);
@@ -571,6 +578,25 @@ function buildRasters(g) {
   g.closed = has('closed') ? raster(g, F.closed) : null;
   g.wild = has('wilderness') ? raster(g, F.wilderness) : null;
   g.lf = null; if (g.elev) landforms(g);
+  g.coverM = cm || null; g.openM = fm || null;
+  // local timberline: 97th percentile elevation of timber cells; open ground well above it is alpine (no bedding cover)
+  g.alpine = null; g.timberline = null;
+  if (cm && g.elev) {
+    const te = []; for (let k = 0; k < g.N; k++) if (cm[k] > 0.3 && isFinite(g.elev[k])) te.push(g.elev[k]);
+    if (te.length >= 200) { te.sort((a, b) => a - b); g.timberline = te[Math.floor(0.97 * (te.length - 1))];
+      const al = new Uint8Array(g.N); let n = 0; for (let k = 0; k < g.N; k++) if (!(cm[k] > 0.3) && g.elev[k] > g.timberline + 30) { al[k] = 1; n++; }
+      if (n) g.alpine = al; }
+  }
+  // travel network: open roads + trailheads are start points; trails (incl. roads closed to vehicles) speed travel
+  const roadsOpen = F.road || [], ths = F.trailhead || [];
+  g.startM = roadsOpen.length || ths.length ? raster(g, roadsOpen.concat(ths)) : null;
+  const tr = (F.trail || []).concat(F.mtrail || []);
+  g.trailFoot = tr.length ? raster(g, tr) : null;
+  const stockOK = f => { const a = f.attrs || {}, v = [attr(a, 'pack_saddle_managed'), attr(a, 'pack_saddle_accpt')].filter(x => x && x !== 'N/A');
+    const rs = attr(a, 'pack_saddle_restricted'); return v.length > 0 || !(rs && rs !== 'N/A'); };
+  const trH = tr.filter(stockOK);
+  g.trailHorse = trH.length ? raster(g, trH) : null;
+  computeTravel(g);
   // percentile rank of elevation within the view (used when no local elevation band can be learned)
   if (g.elev) { const ev = []; for (let j = g.P; j < g.GH - g.P; j += 2) for (let i = g.P; i < g.GW - g.P; i += 2) { const v = g.elev[j * g.GW + i]; if (isFinite(v)) ev.push(v); }
     ev.sort((a, b) => a - b); g.elevRank = v => { let lo = 0, hi = ev.length; while (lo < hi) { const m = (lo + hi) >> 1; if (ev[m] < v) lo = m + 1; else hi = m; } return ev.length ? lo / ev.length : 0.5; }; }
@@ -707,6 +733,14 @@ function factorsAt(g, k) {
     const nf = g.dForage ? Math.exp(-g.dForage[k] / 500) : 0.6, nc = g.dCover ? Math.exp(-g.dCover[k] / 500) : 0.6;
     out.food = 0.25 + 0.75 * (hot ? nf ** 0.3 * nc ** 0.7 : S.food === 'forage' ? nf ** 0.85 * nc ** 0.15 : Math.sqrt(nf * nc));
     if (g.disturb) out.food = 1 - (1 - out.food) * (1 - 0.5 * g.disturb[k]);
+    // feeding ground only pays if timber is within a few bounds (use of openings drops fast beyond ~150 m from cover)
+    if (g.coverM && g.dCover && g.dForage && S.food !== 'forage') {
+      const open = g.openM?.[k] > 0.3 || (g.disturb && g.disturb[k] > 0.5), cov = g.coverM[k] > 0.3;
+      let fd = open ? 0.3 + 0.7 * Math.exp(-g.dCover[k] / 150) : cov ? 0.35 + 0.65 * Math.exp(-g.dForage[k] / 250) : 0.3;
+      if (hot) fd = cov ? Math.max(fd, 0.7) : fd * 0.85;
+      if (g.disturb) fd = 1 - (1 - fd) * (1 - 0.5 * g.disturb[k]);
+      out.food = fd;
+    }
   }
   // remoteness from motorized access: 0.35 at the road, 0.75 at 1.5 km, 1.0 at 2.8 km (Ranglack et al. 2017, SW Montana);
   // hiking/horse trails count about 40% as much (Wisdom et al. 2018)
@@ -726,6 +760,7 @@ function scoreAt(g, k, mode) {
   let hab = sw ? Math.exp(sl / sw) : 0.5;
   if (g.dev && g.dev[k] > 0.5) hab *= 0.3;
   if (g.barren && g.barren[k] > 0.5) hab *= 0.5;
+  if (g.alpine && g.alpine[k]) hab *= 0.75;   // open ground above local timberline: dawn/dusk feeding at best
   const dA = g.dAccess ? g.dAccess[k] : Infinity;
   // sightings cluster where people drive; within a mile of a road they count somewhat less
   const roadBias = mode === 'evidence' ? 1 : 0.55 + 0.45 * Math.min(1, dA / MI);
@@ -752,7 +787,8 @@ function rescore() {
   const mode = $('mode').value, c = document.createElement('canvas'); c.width = g.W; c.height = g.H;
   const x = c.getContext('2d'), img = x.createImageData(g.W, g.H), S = new Float32Array(g.W * g.H);
   const ramp = [[253,230,138],[251,146,60],[220,38,38],[127,29,29]];
-  for (let j = 0; j < g.H; j++) for (let i = 0; i < g.W; i++) S[j * g.W + i] = scoreAt(g, (j + g.P) * g.GW + (i + g.P), mode).s;
+  if (['bedding', 'feeding', 'ambush'].includes(mode)) computeLayers(g);
+  for (let j = 0; j < g.H; j++) for (let i = 0; i < g.W; i++) S[j * g.W + i] = finalScore(g, (j + g.P) * g.GW + (i + g.P), mode).s;
   // colour relative to this view: below the median is clear, the top 1% is darkest
   const sorted = Float32Array.from(S).sort(), pct = q => sorted[Math.floor(q * (sorted.length - 1))];
   const lo = Math.max(0.3, pct(0.5)), hi = Math.max(lo + 0.08, pct(0.99));
@@ -771,6 +807,8 @@ function rescore() {
   const notes = [];
   if (!g.band) notes.push('elevation preference skipped (fewer than 12 confirmed points here)');
   if (!g.dAccess) notes.push('no road or trailhead data, so remoteness is skipped');
+  if (g.tDist) notes.push(`ground beyond ${$('maxmi').value} mi ${$('travel').value === 'horse' ? 'by horse' : 'on foot'} is faded`);
+  else notes.push('no roads or trailheads found, so travel distance is skipped');
   if (g.skipped) notes.push(`${g.skipped} slow source${g.skipped > 1 ? 's' : ''} skipped (see Data sources)`);
   const used = [`${g.recs.length.toLocaleString()} sightings`];
   if ((g.feats.survey || []).length) used.push(`${g.feats.survey.length} agency survey points`);
@@ -781,7 +819,8 @@ function rescore() {
 
 function rank(g) {
   const idx = [];
-  for (let k = 0; k < g.S.length; k++) if (g.S[k] >= 0.45) idx.push(k);
+  const floor = Math.max(0.2, g.scale ? g.scale[0] : 0.45);
+  for (let k = 0; k < g.S.length; k++) if (g.S[k] >= floor) idx.push(k);
   idx.sort((a, b) => g.S[b] - g.S[a]);
   const R = Math.max(10, Math.round(1500 / g.mpc)), picks = [];
   for (const k of idx) {
@@ -789,27 +828,29 @@ function rank(g) {
     const kk = (j + g.P) * g.GW + (i + g.P);
     if (g.closed && g.closed[kk] > 0.5) continue;
     if ($('land').value === 'public' && g.publicV && g.publicV[kk] < 0.3) continue;
+    if (g.tDist && !(g.tDist[kk] <= maxReach())) continue;
     if (picks.some(p => (p.i - i) ** 2 + (p.j - j) ** 2 < R * R)) continue;
     picks.push({i, j, s: g.S[k]}); if (picks.length >= 10) break;
   }
   g.picks = picks.map(p => {
-    const ll = cellLL(g, p.i + g.P, p.j + g.P), k = (p.j + g.P) * g.GW + (p.i + g.P), sc = scoreAt(g, k, 'combined');
+    const ll = cellLL(g, p.i + g.P, p.j + g.P), k = (p.j + g.P) * g.GW + (p.i + g.P), sc = scoreAt(g, k, 'combined'), dead = deadEnd(g, k);
     let near = 0, best = {d: Infinity};
     for (const r of g.recs) { const d = map.distance([r.lat, r.lng], ll); if (d < MI) near++; if (d < best.d) best = {d, r}; }
     const name = best.d < 5 * MI && best.r.place ? (best.d < 0.75 * MI ? best.r.place : 'Near ' + best.r.place) : `${ll.lat.toFixed(3)}, ${ll.lng.toFixed(3)}`;
     const unit = lookup(g, 'unit', ll);
-    return {ll, s: p.s, k, sc, near, name, unit: unit?.label || ''};
+    return {ll, s: p.s, k, sc, near, name, unit: unit?.label || '', dead};
   });
   $('list').innerHTML = g.picks.length ? g.picks.map((p, n) => {
     const bits = [p.near ? `${p.near} sighting${p.near > 1 ? 's' : ''} within 1 mi` : 'none within 1 mi'];
-    if (g.dAccess) bits.push(fmtMi(g.dAccess[p.k]) + ' from road/trailhead');
+    if (g.tDist) bits.push(`${fmtMi(g.tDist[p.k])} in (${fmtTime(g.tTime[p.k])} ${$('travel').value === 'horse' ? 'riding' : 'walking'})`);
+    else if (g.dAccess) bits.push(fmtMi(g.dAccess[p.k]) + ' from road/trailhead');
     if (g.dWater) bits.push(fmtMi(g.dWater[p.k]) + ' to water');
     if (isFinite(g.elev?.[p.k])) bits.push(fmtFt(g.elev[p.k]));
     if (p.sc.lfk) bits.unshift(LF_NAME[p.sc.lfk]);
     if (p.unit) bits.unshift(p.unit);
     const tags = []; if (p.sc.rb > 0) tags.push('2+ mi from roads'); if (p.sc.rg >= 0.1) tags.push('Agency elk range'); if (p.sc.ev < 0.1) tags.push('Unreported');
     if (g.security && g.security[p.k]) tags.push('Security cover'); if (p.sc.wb > 0.1) tags.push('Wallow nearby');
-    if (g.wild && g.wild[p.k] > 0.5) tags.push('Wilderness'); if (p.sc.pub != null && p.sc.pub > 0.65 && p.sc.pub < 0.75) tags.push('Block Management');
+    if (g.wild && g.wild[p.k] > 0.5) tags.push('Wilderness'); if (p.dead) tags.push('Dead-end basin'); if (p.sc.pub != null && p.sc.pub > 0.65 && p.sc.pub < 0.75) tags.push('Block Management');
     if (p.sc.pub != null && p.sc.pub >= 0.55 && p.sc.pub < 0.65) tags.push('Restricted access');
     const tag = tags.map(t => `<span class="tag">${t}</span>`).join('');
     return `<li><button data-i="${n}"><span class="rank">${n + 1}</span><span><span class="where">${esc(p.name)}</span>${tag}<br><span class="meta">${esc(bits.join(' · '))}</span></span><span class="n">${Math.round(p.s * 100)}</span></button></li>`;
@@ -825,7 +866,8 @@ function rank(g) {
 function inspect(ll) {
   const g = G, [ci, cj] = toCell(g, ll.lat, ll.lng).map(Math.floor);
   if (ci < g.P || cj < g.P || ci >= g.GW - g.P || cj >= g.GH - g.P) return;
-  const k = cj * g.GW + ci, r = scoreAt(g, k, $('mode').value), f = r.f;
+  if (!g.bed) computeLayers(g);
+  const k = cj * g.GW + ci, r = finalScore(g, k, $('mode').value), f = r.f;
   const line = (name, v, note) => v == null ? `<div class="fx"><span>${name}</span><span style="color:#a8a29e">not used</span><span></span></div>`
     : `<div class="fx"><span>${name}</span><i style="width:${Math.round(v * 100)}%"></i><span>${esc(note)}</span></div>`;
   const asp = g.aspect?.[k], sl = g.slope?.[k];
@@ -842,8 +884,15 @@ function inspect(ll) {
   const land = landText(g, ll, r), unit = lookup(g, 'unit', ll), burn = lookup(g, 'burn', ll), cut = lookup(g, 'harvest', ll);
   const extra = [unit && esc(unit.label), burn && `Burned ${burn.year}${burn.label ? ' (' + esc(burn.label) + ')' : ''}`, cut && `Logged ${cut.year}`].filter(Boolean).join(' · ');
   const band = g.band ? `<div style="font-size:12.5px;color:#78716c;margin-top:4px">Elk in this view were confirmed between ${fmtFt(g.band[0])} and ${fmtFt(g.band[1])} (${g.band[2]} points).</div>` : '';
-  L.popup({maxWidth: 340}).setLatLng(ll).setContent(`<h3>Score ${Math.round(r.s * 100)}</h3>
-    <div style="font-size:13px;margin-bottom:4px">${land}${extra ? '<br>' + extra : ''}</div>
+  const how = $('travel').value === 'horse' ? 'riding' : 'walking';
+  const route = g.tDist ? `<br>${isFinite(g.tDist[k]) ? `Route in: <b>${fmtMi(g.tDist[k])}</b>, about ${fmtTime(g.tTime[k])} ${how}${r.far ? ` <b style="color:#b91c1c">(beyond your ${$('maxmi').value} mi limit)</b>` : ''}` : 'No route found from a road or trailhead in this view'}` : '';
+  const dead = deadEnd(g, k) ? '<br><b>Dead-end basin</b>: cliffs on most sides, one way in and out. Glass it from the side or above; elk you bump will leave down the drainage.' : '';
+  const modeName = {combined: 'Overall', bedding: 'Bedding', feeding: 'Feeding', ambush: 'Ambush', habitat: 'Habitat', evidence: 'Evidence'}[$('mode').value];
+  L.popup({maxWidth: 340}).setLatLng(ll).setContent(`<h3>${modeName} score ${Math.round(r.s * 100)}</h3>
+    <div style="font-size:13px;margin-bottom:4px">${land}${extra ? '<br>' + extra : ''}${route}${dead}</div>
+    <div class="fx"><span><b>Bedding</b></span><i style="width:${Math.round(g.bed[k] * 100)}%;background:#166534"></i><span>${Math.round(g.bed[k] * 100)}</span></div>
+    <div class="fx"><span><b>Feeding</b></span><i style="width:${Math.round(g.feed[k] * 100)}%;background:#a16207"></i><span>${Math.round(g.feed[k] * 100)}</span></div>
+    <div class="fx"><span><b>Ambush</b></span><i style="width:${Math.round(g.amb[k] * 100)}%;background:#7f1d1d"></i><span>${Math.round(g.amb[k] * 100)}</span></div>
     <div class="fx"><span><b>Habitat</b></span><i style="width:${Math.round(r.hab * 100)}%"></i><span>${Math.round(r.hab * 100)}</span></div>${rows}
     <div class="fx" style="margin-top:6px"><span><b>Sightings</b></span><i style="width:${Math.round(r.ev * 100)}%;background:#7f1d1d"></i><span>+${Math.round(r.ev * 100)}</span></div>
     <div class="fx"><span><b>${r.lfk ? LF_NAME[r.lfk] : 'Landform'}</b></span><i style="width:${Math.round(r.lb * 100)}%;background:#7f1d1d"></i><span>${g.lf ? (r.lfk ? '+' + Math.round(r.lb * 100) : 'none here') : 'no data'}</span></div>
@@ -872,6 +921,114 @@ function drawOverlays(g) {
     shape.addTo(featLayer);
   }
   for (const f of g.feats.trailhead || []) for (const p of f.pts) L.circleMarker(p, {radius: 5, color: '#fff', weight: 2, fillColor: '#15803d', fillOpacity: 1}).bindTooltip('Trailhead').addTo(featLayer);
+}
+
+// =================== Travel: least-time route from open roads / trailheads ===================
+const maxReach = () => (+$('maxmi').value || 6) * MI;
+function computeTravel(g) {
+  g.tTime = g.tDist = null;
+  if (!g.startM || !g.slope) return;
+  const horse = $('travel').value === 'horse', N = g.N, W = g.GW, H = g.GH, sp = new Float32Array(N);
+  for (let k = 0; k < N; k++) {
+    const sl = isFinite(g.slope[k]) ? g.slope[k] : 0, t = Math.tan(sl * Math.PI / 180);
+    const onT = g.startM[k] > 0.3 || (horse ? g.trailHorse?.[k] > 0.3 : g.trailFoot?.[k] > 0.3);
+    let v;   // km/h
+    if (!horse) {   // Tobler's hiking function, averaged up/down; off-trail at 60% (Tobler's own off-path factor)
+      const tob = (6 * Math.exp(-3.5 * Math.abs(t + 0.05)) + 6 * Math.exp(-3.5 * Math.abs(-t + 0.05))) / 2;
+      v = onT ? tob : tob * 0.6;
+    } else {        // horses: steady on stock trails, slow off-trail, near-impassable on steep side-hills
+      v = onT ? 5 * Math.max(0.45, 1 - 0.8 * t) : sl > 35 ? 0.15 : 2.6 * Math.exp(-3 * t);
+    }
+    if (g.waterbody && g.waterbody[k] > 0.5) v = 0.1;
+    sp[k] = v / 3.6;
+  }
+  const time = new Float64Array(N).fill(Infinity), dist = new Float32Array(N).fill(Infinity);
+  let hk = new Float64Array(1 << 16), hv = new Int32Array(1 << 16), n = 0;
+  const push = (key, v) => {
+    if (n === hk.length) { const a = new Float64Array(n * 2), b = new Int32Array(n * 2); a.set(hk); b.set(hv); hk = a; hv = b; }
+    let i = n++; while (i > 0) { const p = (i - 1) >> 1; if (hk[p] <= key) break; hk[i] = hk[p]; hv[i] = hv[p]; i = p; } hk[i] = key; hv[i] = v;
+  };
+  const pop = () => {
+    const v = hv[0], lk = hk[--n], lv = hv[n]; let i = 0;
+    for (;;) { let c = 2 * i + 1; if (c >= n) break; if (c + 1 < n && hk[c + 1] < hk[c]) c++; if (hk[c] >= lk) break; hk[i] = hk[c]; hv[i] = hv[c]; i = c; }
+    hk[i] = lk; hv[i] = lv; return v;
+  };
+  for (let k = 0; k < N; k++) if (g.startM[k] > 0.3) { time[k] = 0; dist[k] = 0; push(0, k); }
+  const D = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2]];
+  const cap = 14 * 3600;
+  while (n) {
+    const tk = hk[0], k = pop(); if (tk > time[k]) continue; if (tk > cap) break;
+    const i = k % W, j = (k / W) | 0;
+    for (const [dx, dy, m] of D) {
+      const x = i + dx, y = j + dy; if (x < 0 || y < 0 || x >= W || y >= H) continue;
+      const q = y * W + x, step = m * g.mpc, nt = tk + step / ((sp[k] + sp[q]) / 2);
+      if (nt < time[q]) { time[q] = nt; dist[q] = dist[k] + step; push(nt, q); }
+    }
+  }
+  g.tTime = time; g.tDist = dist;
+}
+const fmtTime = s => !isFinite(s) ? '—' : s < 3600 ? Math.round(s / 60) + ' min' : Math.floor(s / 3600) + ' h ' + String(Math.round((s % 3600) / 60)).padStart(2, '0') + ' min';
+
+// =================== Bedding, feeding and ambush layers ===================
+function maxFilter(a, W, H, r) {
+  const t = new Float32Array(a.length), o = new Float32Array(a.length);
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { let m = 0; for (let x = Math.max(0, i - r); x <= Math.min(W - 1, i + r); x++) m = Math.max(m, a[j * W + x]); t[j * W + i] = m; }
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { let m = 0; for (let y = Math.max(0, j - r); y <= Math.min(H - 1, j + r); y++) m = Math.max(m, t[y * W + i]); o[j * W + i] = m; }
+  return o;
+}
+function computeLayers(g) {
+  const N = g.N, bed = new Float32Array(N), feed = new Float32Array(N), hot = $('hot').checked;
+  const cover = k => g.coverM ? g.coverM[k] > 0.3 : g.dCover ? g.dCover[k] < g.mpc : false;
+  const open = k => (g.openM ? g.openM[k] > 0.3 : g.dForage ? g.dForage[k] < g.mpc : false) || (g.disturb && g.disturb[k] > 0.5);
+  for (let k = 0; k < N; k++) {
+    if (g.waterbody && g.waterbody[k] > 0.5) continue;
+    const r = scoreAt(g, k, 'combined'), f = r.f, asp = g.aspect?.[k], sl = g.slope?.[k];
+    const north = isFinite(asp) ? (Math.cos(asp * Math.PI / 180) + 1) / 2 : 0.5;
+    const sec = f.security ?? 0.8, rem = f.remote ?? 0.8, dist = g.disturb ? g.disturb[k] : 0;
+    // bedding: timber, north-leaning slopes, benches/saddles/ridges, security cover, away from pressure; not above timberline
+    let base = cover(k) ? 1 : 0.15; if (g.alpine && g.alpine[k]) base = 0.08;
+    const a = hot ? 0.4 + 0.6 * north : 0.55 + 0.45 * north, slb = !isFinite(sl) ? 0.8 : sl <= 25 ? 1 : sl <= 35 ? 0.7 : 0.4;
+    const vb = base * a * slb * sec ** 0.7 * rem ** 0.7 * [1, 1.1, 1.25, 1.15][r.lfk] / 1.25;   // scaled so the best possible cell is 1
+    bed[k] = 1 - (1 - 0.85 * vb) * (1 - 0.5 * r.ev) * (1 - 0.5 * r.rg);
+    // feeding: open forage (meadows, grass/shrub, young burns/cuts) with timber within a few bounds, water nearby
+    const adj = g.dCover ? 0.2 + 0.8 * Math.exp(-g.dCover[k] / 150) : 0.7;
+    const vf = (open(k) ? 1 : 0.1) * adj * (f.water ?? 0.8) ** 0.5 * rem ** 0.5 * (1 + 0.3 * dist) / 1.3;
+    feed[k] = 1 - (1 - 0.85 * vf) * (1 - 0.5 * r.ev) * (1 - r.wb);
+  }
+  // ambush: timber edge with good bedding within ~800 m and good feeding within ~400 m; saddles and finger ridges funnel travel
+  const mB = maxFilter(bed, g.GW, g.GH, Math.max(1, Math.round(800 / g.mpc))), mF = maxFilter(feed, g.GW, g.GH, Math.max(1, Math.round(400 / g.mpc)));
+  const amb = new Float32Array(N);
+  for (let k = 0; k < N; k++) {
+    if (g.waterbody && g.waterbody[k] > 0.5) continue;
+    const dF = g.dForage ? g.dForage[k] : Infinity, dC = g.dCover ? g.dCover[k] : Infinity;
+    const edge = cover(k) ? (dF <= 150 ? 1 : dF <= 400 ? 0.5 : 0.15) : (open(k) && dC <= 60 ? 0.6 : 0.1);
+    amb[k] = edge * Math.sqrt(mB[k] * mF[k]) * [1, 1.1, 1.05, 1.25][g.lf ? g.lf[k] : 0] / 1.25;
+  }
+  g.bed = bed; g.feed = feed; g.amb = amb;
+}
+function finalScore(g, k, mode) {
+  const layer = ['bedding', 'feeding', 'ambush'].includes(mode);
+  const r = scoreAt(g, k, layer ? 'combined' : mode);
+  let s = layer ? (mode === 'bedding' ? g.bed[k] : mode === 'feeding' ? g.feed[k] : g.amb[k]) : r.s;
+  if ((g.waterbody && g.waterbody[k] > 0.5) || r.closed) s = 0;
+  else if (layer && r.priv && $('land').value === 'public') s *= 0.3;
+  const far = !!g.tDist && !(g.tDist[k] <= maxReach());
+  if (far) s *= 0.3;
+  return {...r, s, far};
+}
+// dead-end basin: cliffs (>= 40 deg, rising 60 m+) block most directions within ~700 m
+function deadEnd(g, k) {
+  if (!g.elev || !g.slope || !(g.slope[k] < 25)) return false;
+  const W = g.GW, i0 = k % W, j0 = (k / W) | 0, e0 = g.elev[k], R = Math.round(700 / g.mpc);
+  let blocked = 0;
+  for (let a = 0; a < 16; a++) {
+    const dx = Math.sin(a * Math.PI / 8), dy = -Math.cos(a * Math.PI / 8);
+    for (let s = 1; s <= R; s++) {
+      const x = Math.round(i0 + dx * s), y = Math.round(j0 + dy * s); if (x < 0 || y < 0 || x >= W || y >= g.GH) break;
+      const q = y * W + x; if (g.slope[q] >= 40 && g.elev[q] >= e0 + 60) { blocked++; break; }
+    }
+  }
+  return blocked >= 11;
 }
 
 // =================== Lookups ===================

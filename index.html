@@ -121,6 +121,12 @@ input[type=file]{padding:8px;font-size:14px}
   </div>
 
   <div class="row">
+    <div><label for="travel">Getting in</label>
+      <select id="travel"><option value="foot">On foot</option><option value="horse">Horseback</option></select></div>
+    <div><label for="maxmi">Max miles in</label><input id="maxmi" type="number" min="0.5" max="40" step="0.5" value="6" inputmode="decimal"></div>
+  </div>
+
+  <div class="row">
     <div><label for="land">Land</label>
       <select id="land"><option value="public">Public &amp; open access</option><option value="all">All land</option></select></div>
     <div style="display:flex;align-items:flex-end;padding-bottom:10px"><label class="check"><input type="checkbox" id="hot"> Hot weather</label></div>
@@ -128,7 +134,7 @@ input[type=file]{padding:8px;font-size:14px}
 
   <div class="row">
     <div><label for="mode">Heat shows</label>
-      <select id="mode"><option value="combined">Habitat + evidence</option><option value="habitat">Habitat only</option><option value="evidence">Evidence only</option></select></div>
+      <select id="mode"><option value="combined">Overall</option><option value="ambush">Ambush / setup spots</option><option value="bedding">Bedding</option><option value="feeding">Feeding</option><option value="habitat">Habitat only</option><option value="evidence">Evidence only</option></select></div>
     <div><label for="base">Map style</label>
       <select id="base"><option value="topo">Terrain</option><option value="sat">Satellite</option><option value="street">Streets</option></select></div>
   </div>
@@ -212,6 +218,8 @@ input[type=file]{padding:8px;font-size:14px}
     <p><b>September rut</b> is the default season. July–August and October sightings count 60% of a September sighting. May–June (calving) sightings count 35% and calving areas 45%, scaled by the calving-ground slider: cows return to the same ranges year after year, but many migratory cows calve on the way up, below their summer and rut range, so the link is real but weaker for migratory herds.</p>
     <p><b>Access.</b> National parks, areas closed to elk hunting, and lands closed to the public score zero. With “Public &amp; open access”, private land (anything not in the PAD-US public-lands database) is faded and left out of the top spots; Block Management and restricted-access lands are tagged. Hunting district or unit is shown for each spot.</p>
     <p><b>Hunting pressure.</b> Distance is measured to open roads, motorized trails and trailheads. USFS roads and motorized trails closed on the season's key date (Sep 15 for the rut) count as walk-in trails. Hiking and horse trails count about 40% as much as motorized routes.</p>
+    <p><b>Getting in.</b> Travel is routed from open roads and trailheads over the terrain, using trails where they help. On foot it follows Tobler's hiking function, with off-trail travel at 60% of trail speed. On horseback, trails open to pack and saddle stock are fast, off-trail riding is slow, and side-hills over 35° are close to impassable. Ground beyond your <b>Max miles in</b> (route distance, not a straight line) is faded and left out of the top spots.</p>
+    <p><b>Bedding, feeding, ambush.</b> <i>Bedding</i>: timber, north-leaning slopes, benches, saddles and ridges, security cover, low pressure; open ground above the local timberline scores poorly. <i>Feeding</i>: meadows, grass and shrub, young burns and cuts, wet ground, but only with timber within a few bounds (~150 m). <i>Ambush</i>: timber edges within ~¼ mile of good feeding and ~½ mile of good bedding, where elk travel at first and last light; saddles and finger ridges add funnel value. <i>Dead-end basins</i> (cliffs on most sides) are flagged: one way in and out.</p>
     <p><b>Security cover</b>: timber blocks of 250+ acres at least ½ mile from open motorized routes score best. <b>Burns</b> 3–10 years old and <b>timber cuts</b> about 8–20 years old boost forage. <b>Wallows</b> (springs, seeps, marshes, wet meadows) add a bonus during the rut. <b>Hot weather</b> shifts preference to north-facing slopes and dark timber.</p>
     <p><b>Evidence</b> comes from GBIF sightings (collar and camera fixes count most, then verified observations, then unverified ones; older sightings count a little less), Idaho Fish &amp; Game aerial elk surveys, and agency elk ranges built from telemetry and surveys: Montana FWP winter range and distribution, Idaho F&amp;G winter-range priority areas. In-season ranges count more. Water includes USGS streams, springs, ponds and stock tanks, and USFS/BLM troughs, guzzlers and tanks. Food and cover come from NLCD 2021 land cover. Roads are Census TIGER and USFS open roads; trailheads from USFS and Idaho.</p>
     <p><b>Combined</b> = 1 − (1 − 0.75 × habitat) × (1 − evidence) × (1 − range) × (1 − remote bonus). Ground 2+ miles from any road or trailhead gets a remote bonus of 0.35 at the default weight. Sightings within a mile of a road count up to 45% less, because people report elk where they can see them from the road. Evidence builds up with more and closer confirmed sightings, to at most 85%, so habitat still separates well-sighted spots. Evidence can only raise a score. Open water is excluded and developed land is marked down. Sightings cluster near roads and parks, so treat “no reports” as unknown, not empty. Check hunting regulations, land ownership and access before you go.</p>
